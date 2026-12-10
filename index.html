@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClassicImage</title>
+<link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#fff;color:#000;font-family:Georgia,"Times New Roman",serif;-webkit-font-smoothing:antialiased}
+.sans{font-family:-apple-system,Helvetica,Arial,sans-serif}
+.app{max-width:440px;margin:0 auto;min-height:100vh;border-left:1px solid #eee;border-right:1px solid #eee}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #000;padding:14px 20px;display:flex;justify-content:space-between;align-items:baseline;z-index:2}
+.logo{font-size:20px;letter-spacing:.5px}.logo b{font-weight:700}
+.tag{font-size:12px;color:#666}
+.book{padding:22px 20px 6px;cursor:pointer;background:none;border:0;text-align:left;width:100%;color:#000}
+.book h1{font-size:28px;font-weight:400;font-family:Georgia,serif}
+.book h1 .caret{font-size:16px;vertical-align:middle;margin-left:6px}
+.book p{font-size:13px;color:#666;margin-top:4px}
+.label{font-weight:600;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;padding:18px 20px 10px}
+.styles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 20px}
+.style{background:none;border:1px solid #ccc;padding:4px 4px 8px;cursor:pointer;text-align:center;font-size:12px;color:#000}
+.style img{width:100%;aspect-ratio:1;object-fit:cover;display:block;margin-bottom:6px;filter:grayscale(1)}
+.style.on{border:2px solid #000;padding:3px 3px 7px;font-weight:700}
+.chapter{margin-top:26px;border-top:1px solid #000}
+.hero{width:100%;aspect-ratio:1;object-fit:cover;display:block;filter:grayscale(1);transition:opacity .25s}
+.ph{width:100%;aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-bottom:1px solid #000;background:repeating-linear-gradient(45deg,#fff 0 10px,#f2f2f2 10px 11px);text-align:center;padding:30px}
+.ph b{font-size:15px}.ph span{font-size:12px;color:#666}
+.ch-head{padding:20px 20px 0;font-weight:600;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#666;display:flex;justify-content:space-between}
+.text{padding:14px 20px 0;font-size:17px;line-height:1.7;font-family:Georgia,"Times New Roman",serif}
+.text p+p{margin-top:14px}
+.nav{display:flex;gap:10px;margin:28px 20px 36px}
+.nav button{padding:16px;font-weight:600;font-size:15px;cursor:pointer;border:1px solid #000}
+.prev{background:#fff;color:#000;flex:0 0 64px}.prev:disabled{opacity:.25}
+.next{background:#000;color:#fff;flex:1}
+footer{text-align:center;font-size:11px;color:#999;padding:0 20px 28px}
+.loading{padding:60px 20px;text-align:center;color:#666;font-size:14px}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:5}
+.sheet{position:fixed;left:50%;transform:translate(-50%,100%);bottom:0;width:100%;max-width:440px;height:82vh;background:#fff;border-top:2px solid #000;z-index:6;transition:transform .25s;display:flex;flex-direction:column}
+.open .sheet-bg{display:block}.open .sheet{transform:translate(-50%,0)}
+.sheet-top{padding:16px 20px;display:flex;gap:10px;border-bottom:1px solid #000}
+.sheet-top input{flex:1;border:1px solid #000;padding:12px;font-size:16px;font-family:inherit;border-radius:0;outline:none}
+.sheet-top button{border:0;background:none;font-size:14px;cursor:pointer}
+.list{overflow:auto;flex:1}
+.item{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #eee;padding:14px 20px;cursor:pointer;color:#000}
+.item b{font-family:Georgia,serif;font-weight:400;font-size:17px;display:block}
+.item span{font-size:12px;color:#666}
+.bar{position:fixed;top:0;left:0;height:3px;background:#000;z-index:9;width:0;transition:width .2s}
+.chapter+.chapter{margin-top:0}
+.more{padding:30px 20px 40px;text-align:center;color:#666;font-size:13px}
+.text p{cursor:pointer;border-radius:4px;transition:background .15s}
+.text p.sel{background:#f2f2f2}
+.drawbtn{display:block;margin:10px 0 4px;padding:9px 14px;border:1px solid #111;background:#fff;color:#111;font:600 13px -apple-system,Helvetica,Arial,sans-serif;letter-spacing:.04em;border-radius:999px;cursor:pointer}
+.drawbtn:disabled{opacity:.5}
+.drawn{margin:12px -20px 4px;position:relative}
+.drawn img{width:100%;display:block;filter:grayscale(1)}
+.drawn small{display:block;padding:6px 20px 0;color:#888;font:11px -apple-system,Helvetica,Arial,sans-serif}
+.hint{padding:10px 20px 0;color:#888;font:12px -apple-system,Helvetica,Arial,sans-serif}
+</style></head>
+<body><div class="bar" id="bar"></div><div class="app sans" id="app">
+<header><div class="logo" style="font-family:Georgia,serif"><b>Classic</b>Image</div><div class="tag">Classics, illustrated.</div></header>
+<div class="book sans" style="cursor:default"><h1>Anna Karenina</h1><p>Leo Tolstoy</p><p style="font-size:11px;color:#888;line-height:1.5;margin-top:8px">Translated by Constance Garnett (1901). Public domain text via Project Gutenberg eBook #1399. Illustrations are AI-generated.</p></div>
+<main id="chapters"><div class="loading">Loading&hellip;</div></main>
+<div class="more" id="more"></div>
+</div>
+<div id="sheetWrap" class="sans">
+  <div class="sheet-bg" id="sheetBg"></div>
+  <div class="sheet">
+    <div class="sheet-top"><b style="flex:1;font-family:Georgia,serif;font-size:18px;font-weight:400">Contents</b><button id="close">Close</button></div>
+    <div class="list" id="list"></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id),BOOK=1399;
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let labels=[],first=0,last=-1,loading=false,cur=+(JSON.parse(localStorage.getItem('ci')||'{}').ch||0);
+const save=()=>localStorage.setItem('ci',JSON.stringify({ch:cur}));
+function setCur(n){cur=n;save();$('bar').style.width=((n+1)/labels.length*100)+'%'}
+const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)setCur(+e.target.dataset.n)}),{rootMargin:'-50% 0px -50% 0px'});
+
+const drawnHTML=u=>`<div class="drawn"><img src="${u}" alt="" loading="lazy"><small>Reader-requested illustration</small></div>`;
+$('chapters').addEventListener('click',async e=>{
+  const b=e.target.closest('.drawbtn');
+  if(b){
+    const p=b.previousElementSibling,n=+b.closest('.chapter').dataset.n;
+    b.disabled=true;b.textContent='Drawing… (about 20s)';
+    try{
+      throw new Error('Live drawing is available in the full app.');
+      if(!r.ok)throw new Error(j.error||'Failed');
+      b.outerHTML=drawnHTML(j.url);p.classList.remove('sel');
+    }catch(err){b.textContent=err.message;setTimeout(()=>{b.remove();p.classList.remove('sel')},2500)}
+    return;
+  }
+  const p=e.target.closest('.text p');if(!p)return;
+  document.querySelectorAll('.drawbtn:not(:disabled)').forEach(x=>{x.previousElementSibling.classList.remove('sel');x.remove()});
+  if(p.nextElementSibling&&p.nextElementSibling.classList.contains('drawn'))return;
+  if(getSelection().toString())return;
+  p.classList.add('sel');p.insertAdjacentHTML('afterend','<button class="drawbtn">Draw this moment</button>');
+});
+async function fetchCh(n){return (await fetch(`api/book/${BOOK}/${n}.json`)).json()}
+function chHTML(n,c){
+  const u=c.art.manga||c.art.etching;
+  return `<article class="chapter" data-n="${n}">${u?`<img class="hero" src="${u}" alt="" loading="lazy">`:''}
+   <div class="ch-head"><button class="toc" style="background:none;border:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(c.label)} &#9662;</button><span>${n+1} / ${c.total}</span></div>
+   ${n==first?'<div class="hint">Tap any paragraph to illustrate that moment.</div>':''}<div class="text">${c.paras.map((p,i)=>`<p data-p="${i}">${esc(p)}</p>${c.draws&&c.draws[i]?drawnHTML(c.draws[i]):''}`).join('')}</div><div style="height:40px"></div></article>`;
+}
+async function append(){
+  if(loading||last+1>=labels.length)return;loading=true;
+  const n=last+1,c=await fetchCh(n);last=n;
+  $('chapters').insertAdjacentHTML('beforeend',chHTML(n,c));
+  const el=$('chapters').lastElementChild;seen.observe(el);el.querySelector('.toc').onclick=openToc;
+  if(n+1<labels.length)new Image().src=`img/${BOOK}-${n+1}-manga.jpg`;
+  $('more').textContent=last+1<labels.length?'Keep scrolling for the next chapter':'The End';
+  loading=false;
+}
+async function jump(n){
+  $('chapters').innerHTML='';first=n;last=n-1;await append();setCur(n);
+  if(n>0)window.scrollTo({top:$('chapters').offsetTop-56});else window.scrollTo({top:0});
+}
+new IntersectionObserver(es=>{if(es[0].isIntersecting)append()},{rootMargin:'1200px 0px'}).observe($('more'));
+function openToc(){
+  $('sheetWrap').classList.add('open');
+  $('list').innerHTML=labels.map((c,i)=>`<button class="item" data-i="${i}" style="${i==cur?'font-weight:700;background:#f4f4f4':''}"><span>${esc(c)}</span></button>`).join('');
+  $('list').querySelectorAll('.item').forEach(x=>x.onclick=()=>{closeSheet();jump(+x.dataset.i)});
+  const on=$('list').children[cur];if(on)on.scrollIntoView({block:'center'});
+}
+function closeSheet(){$('sheetWrap').classList.remove('open')}
+$('close').onclick=closeSheet;$('sheetBg').onclick=closeSheet;
+fetch(`api/book/${BOOK}.json`).then(r=>r.json()).then(b=>{labels=b.chapters;jump(Math.min(cur,labels.length-1))});
+</script>
+</body></html>
