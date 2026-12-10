@@ -72,7 +72,7 @@ function setCur(n){cur=n;save();$('bar').style.width=((n+1)/labels.length*100)+'
 const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)setCur(+e.target.dataset.n)}),{rootMargin:'-50% 0px -50% 0px'});
 async function fetchCh(n){return (await fetch(`/api/book/${BOOK}/${n}`)).json()}
 function chHTML(n,c){
-  const u=c.art.etching;
+  const u=c.art.manga||c.art.etching;
   return `<article class="chapter" data-n="${n}">${u?`<img class="hero" src="${u}" alt="" loading="lazy">`:''}
    <div class="ch-head"><button class="toc" style="background:none;border:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(c.label)} &#9662;</button><span>${n+1} / ${c.total}</span></div>
    <div class="text">${c.paras.map(p=>`<p>${esc(p)}</p>`).join('')}</div><div style="height:40px"></div></article>`;
@@ -82,7 +82,7 @@ async function append(){
   const n=last+1,c=await fetchCh(n);last=n;
   $('chapters').insertAdjacentHTML('beforeend',chHTML(n,c));
   const el=$('chapters').lastElementChild;seen.observe(el);el.querySelector('.toc').onclick=openToc;
-  if(n+1<labels.length)new Image().src=`/img/${BOOK}-${n+1}-etching.jpg`;
+  if(n+1<labels.length)new Image().src=`/img/${BOOK}-${n+1}-manga.jpg`;
   $('more').textContent=last+1<labels.length?'Keep scrolling for the next chapter':'The End';
   loading=false;
 }
