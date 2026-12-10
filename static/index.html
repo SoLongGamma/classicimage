@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClassicImage</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#fff;color:#000;font-family:Georgia,"Times New Roman",serif;-webkit-font-smoothing:antialiased}
+.sans{font-family:-apple-system,Helvetica,Arial,sans-serif}
+.app{max-width:440px;margin:0 auto;min-height:100vh;border-left:1px solid #eee;border-right:1px solid #eee}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #000;padding:14px 20px;display:flex;justify-content:space-between;align-items:baseline;z-index:2}
+.logo{font-size:20px;letter-spacing:.5px}.logo b{font-weight:700}
+.tag{font-size:12px;color:#666}
+.book{padding:22px 20px 6px;cursor:pointer;background:none;border:0;text-align:left;width:100%;color:#000}
+.book h1{font-size:28px;font-weight:400;font-family:Georgia,serif}
+.book h1 .caret{font-size:16px;vertical-align:middle;margin-left:6px}
+.book p{font-size:13px;color:#666;margin-top:4px}
+.label{font-weight:600;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;padding:18px 20px 10px}
+.styles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 20px}
+.style{background:none;border:1px solid #ccc;padding:4px 4px 8px;cursor:pointer;text-align:center;font-size:12px;color:#000}
+.style img{width:100%;aspect-ratio:1;object-fit:cover;display:block;margin-bottom:6px;filter:grayscale(1)}
+.style.on{border:2px solid #000;padding:3px 3px 7px;font-weight:700}
+.chapter{margin-top:26px;border-top:1px solid #000}
+.hero{width:100%;aspect-ratio:1;object-fit:cover;display:block;filter:grayscale(1);transition:opacity .25s}
+.ph{width:100%;aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-bottom:1px solid #000;background:repeating-linear-gradient(45deg,#fff 0 10px,#f2f2f2 10px 11px);text-align:center;padding:30px}
+.ph b{font-size:15px}.ph span{font-size:12px;color:#666}
+.ch-head{padding:20px 20px 0;font-weight:600;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#666;display:flex;justify-content:space-between}
+.text{padding:14px 20px 0;font-size:17px;line-height:1.7;font-family:Georgia,"Times New Roman",serif}
+.text p+p{margin-top:14px}
+.nav{display:flex;gap:10px;margin:28px 20px 36px}
+.nav button{padding:16px;font-weight:600;font-size:15px;cursor:pointer;border:1px solid #000}
+.prev{background:#fff;color:#000;flex:0 0 64px}.prev:disabled{opacity:.25}
+.next{background:#000;color:#fff;flex:1}
+footer{text-align:center;font-size:11px;color:#999;padding:0 20px 28px}
+.loading{padding:60px 20px;text-align:center;color:#666;font-size:14px}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:5}
+.sheet{position:fixed;left:50%;transform:translate(-50%,100%);bottom:0;width:100%;max-width:440px;height:82vh;background:#fff;border-top:2px solid #000;z-index:6;transition:transform .25s;display:flex;flex-direction:column}
+.open .sheet-bg{display:block}.open .sheet{transform:translate(-50%,0)}
+.sheet-top{padding:16px 20px;display:flex;gap:10px;border-bottom:1px solid #000}
+.sheet-top input{flex:1;border:1px solid #000;padding:12px;font-size:16px;font-family:inherit;border-radius:0;outline:none}
+.sheet-top button{border:0;background:none;font-size:14px;cursor:pointer}
+.list{overflow:auto;flex:1}
+.item{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #eee;padding:14px 20px;cursor:pointer;color:#000}
+.item b{font-family:Georgia,serif;font-weight:400;font-size:17px;display:block}
+.item span{font-size:12px;color:#666}
+</style></head>
+<body><div class="app sans" id="app">
+<header><div class="logo" style="font-family:Georgia,serif"><b>Classic</b>Image</div><div class="tag">Classics, illustrated.</div></header>
+
+<button class="book sans" id="bookBtn" style="cursor:default"><h1><span id="title">Anna Karenina</span></h1><p id="author">Leo Tolstoy</p></button>
+
+
+<article class="chapter" id="chapter"><div class="loading">Loading&hellip;</div></article>
+<footer>Leo Tolstoy, <i>Anna Karenina</i> (1877). Translated by Constance Garnett (1901). Public domain text via Project Gutenberg eBook #1399. Illustrations are AI-generated.</footer>
+</div>
+
+<div id="sheetWrap" class="sans">
+  <div class="sheet-bg" id="sheetBg"></div>
+  <div class="sheet">
+    <div class="sheet-top"><b style="flex:1;font-family:Georgia,serif;font-size:18px;font-weight:400">Contents</b><input id="q" style="display:none"><button id="close">Close</button></div>
+    <div class="list" id="list"></div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const st=JSON.parse(localStorage.getItem('ci')||'{}');
+let state={book:1399,ch:st.ch??0,style:'etching'},book=null,cur=null;
+const save=()=>localStorage.setItem('ci',JSON.stringify(state));
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function openBook(id,ch=0){
+  $('chapter').innerHTML='<div class="loading">Loading&hellip;</div>';
+  const r=await fetch('/api/book/'+id);book=await r.json();
+  if(book.error){$('chapter').innerHTML='<div class="loading">Could not load this book.</div>';return}
+  state.book=id;$('title').textContent=book.title;$('author').innerHTML=esc(book.author||'Unknown')+'';
+  loadCh(Math.min(ch,book.chapters.length-1),false);
+}
+async function loadCh(n,scroll=true){
+  state.ch=n;save();
+  const r=await fetch(`/api/book/${state.book}/${n}`);cur=await r.json();render();if(scroll)window.scrollTo({top:$('chapter').offsetTop-60,behavior:'smooth'});
+}
+function art(){
+  const u=cur.art[state.style];
+  return u?`<img class="hero" id="hero" src="${u}" alt="">`
+   :`<div class="ph"><b>Illustration coming soon</b><span>This chapter will be illustrated soon.</span></div>`;
+}
+function render(){
+  $('chapter').innerHTML=art()+
+   `<div class="ch-head"><button id="toc" style="background:none;border:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(cur.label)} &#9662;</button><span>${state.ch+1} / ${cur.total}</span></div>
+    <div class="text">${cur.paras.map(p=>`<p>${esc(p)}</p>`).join('')}</div>
+    <div class="nav"><button class="prev" id="prev" ${state.ch==0?'disabled':''}>&larr;</button>
+    <button class="next" id="next">${state.ch+1<cur.total?'Next chapter &rarr;':'The End'}</button></div>`;
+  $('prev').onclick=()=>state.ch>0&&loadCh(state.ch-1);
+  $('next').onclick=()=>state.ch+1<cur.total&&loadCh(state.ch+1);
+  $('toc').onclick=openToc;
+  if(state.ch+1<cur.total)new Image().src=`/img/${state.book}-${state.ch+1}-etching.jpg`;
+}
+document.querySelectorAll('.style').forEach(b=>{
+  b.classList.toggle('on',b.dataset.k==state.style);
+  b.onclick=()=>{document.querySelectorAll('.style').forEach(x=>x.classList.remove('on'));b.classList.add('on');state.style=b.dataset.k;save();if(cur)render()};
+});
+
+let popular=[];
+const item=b=>`<button class="item" data-id="${b.id}"><b>${esc(b.title)}</b><span>${esc(b.author)}</span></button>`;
+function showList(head,arr){
+  $('list').innerHTML=`<div class="label">${head}</div>`+(arr.length?arr.map(item).join(''):'<div class="loading">No results</div>');
+  $('list').querySelectorAll('.item').forEach(x=>x.onclick=()=>{closeSheet();openBook(+x.dataset.id,0)});
+}
+function openSheet(){$('sheetWrap').classList.add('open');$('q').value='';showList('Popular classics',popular);setTimeout(()=>$('q').focus(),250)}
+function openToc(){
+  $('sheetWrap').classList.add('open');
+  $('list').innerHTML=book.chapters.map((c,i)=>`<button class="item" data-i="${i}" style="${i==state.ch?'font-weight:700;background:#f4f4f4':''}"><span>${esc(c)}</span></button>`).join('');
+  $('list').querySelectorAll('.item').forEach(x=>x.onclick=()=>{closeSheet();loadCh(+x.dataset.i)});
+  const on=$('list').children[state.ch];if(on)on.scrollIntoView({block:'center'});
+}
+function closeSheet(){$('sheetWrap').classList.remove('open')}
+$('close').onclick=closeSheet;$('sheetBg').onclick=closeSheet;
+let t;$('q').oninput=e=>{clearTimeout(t);const q=e.target.value.trim();
+  if(!q)return showList('Popular classics',popular);
+  t=setTimeout(async()=>{$('list').innerHTML='<div class="loading">Searching&hellip;</div>';
+    const r=await fetch('/api/search?q='+encodeURIComponent(q));showList('Results',await r.json())},400)};
+
+openBook(state.book,state.ch);
+</script>
+</body></html>
