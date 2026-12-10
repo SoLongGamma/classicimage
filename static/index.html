@@ -49,6 +49,14 @@ footer{text-align:center;font-size:11px;color:#999;padding:0 20px 28px}
 .bar{position:fixed;top:0;left:0;height:3px;background:#000;z-index:9;width:0;transition:width .2s}
 .chapter+.chapter{margin-top:0}
 .more{padding:30px 20px 40px;text-align:center;color:#666;font-size:13px}
+.text p{cursor:pointer;border-radius:4px;transition:background .15s}
+.text p.sel{background:#f2f2f2}
+.drawbtn{display:block;margin:10px 0 4px;padding:9px 14px;border:1px solid #111;background:#fff;color:#111;font:600 13px -apple-system,Helvetica,Arial,sans-serif;letter-spacing:.04em;border-radius:999px;cursor:pointer}
+.drawbtn:disabled{opacity:.5}
+.drawn{margin:12px -20px 4px;position:relative}
+.drawn img{width:100%;display:block;filter:grayscale(1)}
+.drawn small{display:block;padding:6px 20px 0;color:#888;font:11px -apple-system,Helvetica,Arial,sans-serif}
+.hint{padding:10px 20px 0;color:#888;font:12px -apple-system,Helvetica,Arial,sans-serif}
 </style></head>
 <body><div class="bar" id="bar"></div><div class="app sans" id="app">
 <header><div class="logo" style="font-family:Georgia,serif"><b>Classic</b>Image</div><div class="tag">Classics, illustrated.</div></header>
@@ -70,12 +78,32 @@ let labels=[],first=0,last=-1,loading=false,cur=+(JSON.parse(localStorage.getIte
 const save=()=>localStorage.setItem('ci',JSON.stringify({ch:cur}));
 function setCur(n){cur=n;save();$('bar').style.width=((n+1)/labels.length*100)+'%'}
 const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)setCur(+e.target.dataset.n)}),{rootMargin:'-50% 0px -50% 0px'});
+
+const drawnHTML=u=>`<div class="drawn"><img src="${u}" alt="" loading="lazy"><small>Reader-requested illustration</small></div>`;
+$('chapters').addEventListener('click',async e=>{
+  const b=e.target.closest('.drawbtn');
+  if(b){
+    const p=b.previousElementSibling,n=+b.closest('.chapter').dataset.n;
+    b.disabled=true;b.textContent='Drawing… (about 20s)';
+    try{
+      const r=await fetch(`/api/draw/${BOOK}/${n}/${p.dataset.p}`,{method:'POST'}),j=await r.json();
+      if(!r.ok)throw new Error(j.error||'Failed');
+      b.outerHTML=drawnHTML(j.url);p.classList.remove('sel');
+    }catch(err){b.textContent=err.message;setTimeout(()=>{b.remove();p.classList.remove('sel')},2500)}
+    return;
+  }
+  const p=e.target.closest('.text p');if(!p)return;
+  document.querySelectorAll('.drawbtn:not(:disabled)').forEach(x=>{x.previousElementSibling.classList.remove('sel');x.remove()});
+  if(p.nextElementSibling&&p.nextElementSibling.classList.contains('drawn'))return;
+  if(getSelection().toString())return;
+  p.classList.add('sel');p.insertAdjacentHTML('afterend','<button class="drawbtn">Draw this moment</button>');
+});
 async function fetchCh(n){return (await fetch(`/api/book/${BOOK}/${n}`)).json()}
 function chHTML(n,c){
   const u=c.art.manga||c.art.etching;
   return `<article class="chapter" data-n="${n}">${u?`<img class="hero" src="${u}" alt="" loading="lazy">`:''}
    <div class="ch-head"><button class="toc" style="background:none;border:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(c.label)} &#9662;</button><span>${n+1} / ${c.total}</span></div>
-   <div class="text">${c.paras.map(p=>`<p>${esc(p)}</p>`).join('')}</div><div style="height:40px"></div></article>`;
+   ${n==first?'<div class="hint">Tap any paragraph to illustrate that moment.</div>':''}<div class="text">${c.paras.map((p,i)=>`<p data-p="${i}">${esc(p)}</p>${c.draws&&c.draws[i]?drawnHTML(c.draws[i]):''}`).join('')}</div><div style="height:40px"></div></article>`;
 }
 async function append(){
   if(loading||last+1>=labels.length)return;loading=true;

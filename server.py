@@ -1,4 +1,4 @@
-import json, os, re, urllib.request, urllib.parse, html
+import json, os, re, time, base64, uuid, threading, urllib.request, urllib.parse, html
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -132,6 +132,58 @@ def search(q):
     return res
 
 
+DRAW = os.path.join(STATIC, "img", "draw")
+CAST_SHEET = os.path.join(ROOT, "assets", "cast-manga.jpg")
+CAST = {"Anna": (r"\bAnna\b", "Anna (beautiful, long black curly ringlets, black gown)"),
+        "Vronsky": (r"\bVronsky", "Vronsky (handsome officer, short dark hair, small mustache, white uniform)"),
+        "Kitty": (r"\bKitty\b", "Kitty (sweet young girl, light-blond curls)"),
+        "Levin": (r"\bLevin\b|Konstantin Dmitrievitch", "Levin (handsome, short dark beard)"),
+        "Oblonsky": (r"Stepan Arkadyevitch|Oblonsky|Stiva", "Stepan Oblonsky (charming, curly brown hair, side-whiskers)"),
+        "Dolly": (r"\bDolly\b|Darya Alexandrovna", "Dolly (gentle woman, hair in a bun)"),
+        "Karenin": (r"Alexey Alexandrovitch|Karenin\b", "Karenin (stern thin official, receding hair, black frock coat)")}
+DAILY_LIMIT = int(os.environ.get("DRAW_DAILY_LIMIT", 5))
+_quota, _busy, _lock = {}, set(), threading.Lock()
+
+
+def draw_path(bid, n, p):
+    return os.path.join(DRAW, f"{bid}-{n}-{p}.jpg")
+
+
+def draws_for(bid, n):
+    pre = f"{bid}-{n}-"
+    if not os.path.isdir(DRAW):
+        return {}
+    return {int(f[len(pre):-4]): f"/img/draw/{f}" for f in os.listdir(DRAW)
+            if f.startswith(pre) and f.endswith(".jpg")}
+
+
+def draw_scene(bid, n, p, para, context):
+    names = [d for rx, d in CAST.values() if re.search(rx, context)]
+    prompt = ("Illustrate this exact moment from Anna Karenina (1870s Russia) as a single panel in modern "
+              "shoujo/josei manga style: clean expressive ink lines, screentone shading, beautiful attractive faces. "
+              "Characters must match the reference character sheet exactly (faces, hair, costumes). "
+              + (f"Characters who may appear: {'; '.join(names)}. " if names else "")
+              + "Black and white only, no text, no speech bubbles. The moment: " + para[:1500])
+    b = uuid.uuid4().hex
+    parts = []
+    for k, v in (("model", "gpt-image-1"), ("prompt", prompt), ("size", "1024x1024"), ("quality", "low"),
+                 ("output_format", "jpeg")):
+        parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    parts.append(f'--{b}\r\nContent-Disposition: form-data; name="image[]"; filename="cast.jpg"\r\n'
+                 f'Content-Type: image/jpeg\r\n\r\n'.encode() + open(CAST_SHEET, "rb").read() + b"\r\n")
+    parts.append(f"--{b}--\r\n".encode())
+    req = urllib.request.Request("https://api.openai.com/v1/images/edits", data=b"".join(parts), headers={
+        "Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}",
+        "Content-Type": f"multipart/form-data; boundary={b}"})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        data = json.load(r)["data"][0]["b64_json"]
+    os.makedirs(DRAW, exist_ok=True)
+    tmp = draw_path(bid, n, p) + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(base64.b64decode(data))
+    os.replace(tmp, draw_path(bid, n, p))
+
+
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=STATIC, **k)
@@ -165,10 +217,48 @@ class H(SimpleHTTPRequestHandler):
                 art = {s: f"/img/{bid}-{n}-{s}.jpg" for s in ("etching", "line", "manga")
                        if os.path.exists(os.path.join(STATIC, "img", f"{bid}-{n}-{s}.jpg"))}
                 return self.send_json({"label": c["label"], "paras": c["paras"], "art": art,
-                                       "total": len(b["chapters"])})
+                                       "draws": draws_for(bid, n), "total": len(b["chapters"])})
         except Exception as ex:
             return self.send_json({"error": str(ex)}, 500)
         return super().do_GET()
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        m = re.fullmatch(r"/api/draw/(\d+)/(\d+)/(\d+)", u.path)
+        if not m:
+            return self.send_json({"error": "not found"}, 404)
+        bid, n, p = map(int, m.groups())
+        try:
+            c = load_book(bid)["chapters"][n]
+            para = c["paras"][p]
+        except (IndexError, KeyError, ValueError):
+            return self.send_json({"error": "not found"}, 404)
+        url = f"/img/draw/{bid}-{n}-{p}.jpg"
+        if os.path.exists(draw_path(bid, n, p)):
+            return self.send_json({"url": url})
+        if not os.environ.get("OPENAI_API_KEY"):
+            return self.send_json({"error": "Live drawing is coming soon."}, 503)
+        ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0].strip()
+        day = time.strftime("%Y-%m-%d")
+        with _lock:
+            if (bid, n, p) in _busy:
+                return self.send_json({"error": "Already drawing this scene. Try again in a moment."}, 409)
+            used = _quota.get((ip, day), 0)
+            if used >= DAILY_LIMIT:
+                return self.send_json({"error": f"Daily limit of {DAILY_LIMIT} drawings reached."}, 429)
+            _quota[(ip, day)] = used + 1
+            _busy.add((bid, n, p))
+        try:
+            ctx = " ".join(c["paras"][max(0, p - 3):p + 1])
+            draw_scene(bid, n, p, para, ctx)
+            return self.send_json({"url": url})
+        except Exception as ex:
+            with _lock:
+                _quota[(ip, day)] -= 1
+            return self.send_json({"error": f"Drawing failed: {ex}"}, 502)
+        finally:
+            with _lock:
+                _busy.discard((bid, n, p))
 
 
 if __name__ == "__main__":
