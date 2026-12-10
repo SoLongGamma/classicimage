@@ -141,12 +141,34 @@ CAST = {"Anna": (r"\bAnna\b", "Anna (beautiful, long black curly ringlets, black
         "Oblonsky": (r"Stepan Arkadyevitch|Oblonsky|Stiva", "Stepan Oblonsky (charming, curly brown hair, side-whiskers)"),
         "Dolly": (r"\bDolly\b|Darya Alexandrovna", "Dolly (gentle woman, hair in a bun)"),
         "Karenin": (r"Alexey Alexandrovitch|Karenin\b", "Karenin (stern thin official, receding hair, black frock coat)")}
+QUEUE = os.path.join(ROOT, "queue")
 DAILY_LIMIT = int(os.environ.get("DRAW_DAILY_LIMIT", 5))
 _quota, _busy, _lock = {}, set(), threading.Lock()
 
 
 def draw_path(bid, n, p):
     return os.path.join(DRAW, f"{bid}-{n}-{p}.jpg")
+
+
+def worker_alive():
+    try:
+        return time.time() - os.path.getmtime(os.path.join(QUEUE, ".alive")) < 60
+    except OSError:
+        return False
+
+
+def queue_scene(bid, n, p, para, context):
+    names = [d for rx, d in CAST.values() if re.search(rx, context)]
+    job = os.path.join(QUEUE, f"{bid}-{n}-{p}.json")
+    tmp = job + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"out": draw_path(bid, n, p), "names": names, "para": para[:1500]}, f)
+    os.replace(tmp, job)
+    for _ in range(180):
+        if os.path.exists(draw_path(bid, n, p)):
+            return
+        time.sleep(1)
+    raise TimeoutError("took too long")
 
 
 def draws_for(bid, n):
@@ -236,7 +258,8 @@ class H(SimpleHTTPRequestHandler):
         url = f"/img/draw/{bid}-{n}-{p}.jpg"
         if os.path.exists(draw_path(bid, n, p)):
             return self.send_json({"url": url})
-        if not os.environ.get("OPENAI_API_KEY"):
+        live = bool(os.environ.get("OPENAI_API_KEY"))
+        if not live and not worker_alive():
             return self.send_json({"error": "Live drawing is coming soon."}, 503)
         ip = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[0].strip()
         day = time.strftime("%Y-%m-%d")
@@ -250,7 +273,7 @@ class H(SimpleHTTPRequestHandler):
             _busy.add((bid, n, p))
         try:
             ctx = " ".join(c["paras"][max(0, p - 3):p + 1])
-            draw_scene(bid, n, p, para, ctx)
+            (draw_scene if live else queue_scene)(bid, n, p, para, ctx)
             return self.send_json({"url": url})
         except Exception as ex:
             with _lock:
