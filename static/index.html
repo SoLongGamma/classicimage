@@ -2,6 +2,10 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ClassicImage</title>
+<link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#fff;color:#000;font-family:Georgia,"Times New Roman",serif;-webkit-font-smoothing:antialiased}
@@ -42,84 +46,60 @@ footer{text-align:center;font-size:11px;color:#999;padding:0 20px 28px}
 .item{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #eee;padding:14px 20px;cursor:pointer;color:#000}
 .item b{font-family:Georgia,serif;font-weight:400;font-size:17px;display:block}
 .item span{font-size:12px;color:#666}
+.bar{position:fixed;top:0;left:0;height:3px;background:#000;z-index:9;width:0;transition:width .2s}
+.chapter+.chapter{margin-top:0}
+.more{padding:30px 20px 40px;text-align:center;color:#666;font-size:13px}
 </style></head>
-<body><div class="app sans" id="app">
+<body><div class="bar" id="bar"></div><div class="app sans" id="app">
 <header><div class="logo" style="font-family:Georgia,serif"><b>Classic</b>Image</div><div class="tag">Classics, illustrated.</div></header>
-
-<button class="book sans" id="bookBtn" style="cursor:default"><h1><span id="title">Anna Karenina</span></h1><p id="author">Leo Tolstoy</p></button>
-
-
-<article class="chapter" id="chapter"><div class="loading">Loading&hellip;</div></article>
+<div class="book sans" style="cursor:default"><h1>Anna Karenina</h1><p>Leo Tolstoy</p></div>
+<main id="chapters"><div class="loading">Loading&hellip;</div></main>
+<div class="more" id="more"></div>
 <footer>Leo Tolstoy, <i>Anna Karenina</i> (1877). Translated by Constance Garnett (1901). Public domain text via Project Gutenberg eBook #1399. Illustrations are AI-generated.</footer>
 </div>
-
 <div id="sheetWrap" class="sans">
   <div class="sheet-bg" id="sheetBg"></div>
   <div class="sheet">
-    <div class="sheet-top"><b style="flex:1;font-family:Georgia,serif;font-size:18px;font-weight:400">Contents</b><input id="q" style="display:none"><button id="close">Close</button></div>
+    <div class="sheet-top"><b style="flex:1;font-family:Georgia,serif;font-size:18px;font-weight:400">Contents</b><button id="close">Close</button></div>
     <div class="list" id="list"></div>
   </div>
 </div>
-
 <script>
-const $=id=>document.getElementById(id);
-const st=JSON.parse(localStorage.getItem('ci')||'{}');
-let state={book:1399,ch:st.ch??0,style:'etching'},book=null,cur=null;
-const save=()=>localStorage.setItem('ci',JSON.stringify(state));
+const $=id=>document.getElementById(id),BOOK=1399;
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-
-async function openBook(id,ch=0){
-  $('chapter').innerHTML='<div class="loading">Loading&hellip;</div>';
-  const r=await fetch('/api/book/'+id);book=await r.json();
-  if(book.error){$('chapter').innerHTML='<div class="loading">Could not load this book.</div>';return}
-  state.book=id;$('title').textContent=book.title;$('author').innerHTML=esc(book.author||'Unknown')+'';
-  loadCh(Math.min(ch,book.chapters.length-1),false);
+let labels=[],first=0,last=-1,loading=false,cur=+(JSON.parse(localStorage.getItem('ci')||'{}').ch||0);
+const save=()=>localStorage.setItem('ci',JSON.stringify({ch:cur}));
+function setCur(n){cur=n;save();$('bar').style.width=((n+1)/labels.length*100)+'%'}
+const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)setCur(+e.target.dataset.n)}),{rootMargin:'-50% 0px -50% 0px'});
+async function fetchCh(n){return (await fetch(`/api/book/${BOOK}/${n}`)).json()}
+function chHTML(n,c){
+  const u=c.art.etching;
+  return `<article class="chapter" data-n="${n}">${u?`<img class="hero" src="${u}" alt="" loading="lazy">`:''}
+   <div class="ch-head"><button class="toc" style="background:none;border:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(c.label)} &#9662;</button><span>${n+1} / ${c.total}</span></div>
+   <div class="text">${c.paras.map(p=>`<p>${esc(p)}</p>`).join('')}</div><div style="height:40px"></div></article>`;
 }
-async function loadCh(n,scroll=true){
-  state.ch=n;save();
-  const r=await fetch(`/api/book/${state.book}/${n}`);cur=await r.json();render();if(scroll)window.scrollTo({top:$('chapter').offsetTop-60,behavior:'smooth'});
+async function append(){
+  if(loading||last+1>=labels.length)return;loading=true;
+  const n=last+1,c=await fetchCh(n);last=n;
+  $('chapters').insertAdjacentHTML('beforeend',chHTML(n,c));
+  const el=$('chapters').lastElementChild;seen.observe(el);el.querySelector('.toc').onclick=openToc;
+  if(n+1<labels.length)new Image().src=`/img/${BOOK}-${n+1}-etching.jpg`;
+  $('more').textContent=last+1<labels.length?'Keep scrolling for the next chapter':'The End';
+  loading=false;
 }
-function art(){
-  const u=cur.art[state.style];
-  return u?`<img class="hero" id="hero" src="${u}" alt="">`
-   :`<div class="ph"><b>Illustration coming soon</b><span>This chapter will be illustrated soon.</span></div>`;
+async function jump(n){
+  $('chapters').innerHTML='';first=n;last=n-1;await append();setCur(n);
+  if(n>0)window.scrollTo({top:$('chapters').offsetTop-56});else window.scrollTo({top:0});
 }
-function render(){
-  $('chapter').innerHTML=art()+
-   `<div class="ch-head"><button id="toc" style="background:none;border:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(cur.label)} &#9662;</button><span>${state.ch+1} / ${cur.total}</span></div>
-    <div class="text">${cur.paras.map(p=>`<p>${esc(p)}</p>`).join('')}</div>
-    <div class="nav"><button class="prev" id="prev" ${state.ch==0?'disabled':''}>&larr;</button>
-    <button class="next" id="next">${state.ch+1<cur.total?'Next chapter &rarr;':'The End'}</button></div>`;
-  $('prev').onclick=()=>state.ch>0&&loadCh(state.ch-1);
-  $('next').onclick=()=>state.ch+1<cur.total&&loadCh(state.ch+1);
-  $('toc').onclick=openToc;
-  if(state.ch+1<cur.total)new Image().src=`/img/${state.book}-${state.ch+1}-etching.jpg`;
-}
-document.querySelectorAll('.style').forEach(b=>{
-  b.classList.toggle('on',b.dataset.k==state.style);
-  b.onclick=()=>{document.querySelectorAll('.style').forEach(x=>x.classList.remove('on'));b.classList.add('on');state.style=b.dataset.k;save();if(cur)render()};
-});
-
-let popular=[];
-const item=b=>`<button class="item" data-id="${b.id}"><b>${esc(b.title)}</b><span>${esc(b.author)}</span></button>`;
-function showList(head,arr){
-  $('list').innerHTML=`<div class="label">${head}</div>`+(arr.length?arr.map(item).join(''):'<div class="loading">No results</div>');
-  $('list').querySelectorAll('.item').forEach(x=>x.onclick=()=>{closeSheet();openBook(+x.dataset.id,0)});
-}
-function openSheet(){$('sheetWrap').classList.add('open');$('q').value='';showList('Popular classics',popular);setTimeout(()=>$('q').focus(),250)}
+new IntersectionObserver(es=>{if(es[0].isIntersecting)append()},{rootMargin:'1200px 0px'}).observe($('more'));
 function openToc(){
   $('sheetWrap').classList.add('open');
-  $('list').innerHTML=book.chapters.map((c,i)=>`<button class="item" data-i="${i}" style="${i==state.ch?'font-weight:700;background:#f4f4f4':''}"><span>${esc(c)}</span></button>`).join('');
-  $('list').querySelectorAll('.item').forEach(x=>x.onclick=()=>{closeSheet();loadCh(+x.dataset.i)});
-  const on=$('list').children[state.ch];if(on)on.scrollIntoView({block:'center'});
+  $('list').innerHTML=labels.map((c,i)=>`<button class="item" data-i="${i}" style="${i==cur?'font-weight:700;background:#f4f4f4':''}"><span>${esc(c)}</span></button>`).join('');
+  $('list').querySelectorAll('.item').forEach(x=>x.onclick=()=>{closeSheet();jump(+x.dataset.i)});
+  const on=$('list').children[cur];if(on)on.scrollIntoView({block:'center'});
 }
 function closeSheet(){$('sheetWrap').classList.remove('open')}
 $('close').onclick=closeSheet;$('sheetBg').onclick=closeSheet;
-let t;$('q').oninput=e=>{clearTimeout(t);const q=e.target.value.trim();
-  if(!q)return showList('Popular classics',popular);
-  t=setTimeout(async()=>{$('list').innerHTML='<div class="loading">Searching&hellip;</div>';
-    const r=await fetch('/api/search?q='+encodeURIComponent(q));showList('Results',await r.json())},400)};
-
-openBook(state.book,state.ch);
+fetch(`/api/book/${BOOK}`).then(r=>r.json()).then(b=>{labels=b.chapters;jump(Math.min(cur,labels.length-1))});
 </script>
 </body></html>
